@@ -1,0 +1,86 @@
+{
+  "id": "PC-015336",
+  "no": 15336,
+  "title": "Nonequilibrium survival of the fourth proton factorial-cumulant dip",
+  "summary": "How do slow critical fluctuations in a cooling heavy-ion fireball alter the predicted dip and peak of fourth-order proton number fluctuations?",
+  "statement": "Consider a baryon-rich heavy-ion fireball passing near a hypothetical critical point of quantum chromodynamics (QCD). Use the family of equations of state that matches the QCD crossover to a three-dimensional Ising critical point and the freeze-out curves a fixed temperature below that crossover. Let Nₚ count the protons emitted directly when the fluid converts to hadrons in an event. The fourth factorial cumulant is the fourth derivative of log ⟨(1+z)^Nₚ⟩ at z=0. Karthein et al. compute a critical contribution to this quantity per mean proton. For some mappings it goes through a negative minimum and then a positive maximum as the baryon chemical potential at freeze-out increases across the collision scan. Fix a mapping and freeze-out prescription with this equilibrium pattern. How do the sign, amplitude and chemical-potential position of each feature change when slow critical fluctuations of the baryon and energy densities evolve through the cooling fluid and are then converted into proton correlations by maximum-entropy particlization?",
+  "field": "nuclear",
+  "sub": "hot-and-dense-qcd-matter",
+  "also": [
+    "statistical",
+    "fluid_dynamics",
+    "high_energy"
+  ],
+  "tags": [
+    "heavy-ion beam energy scan",
+    "critical slowing down",
+    "fluctuating hydrodynamics",
+    "maximum-entropy particlization",
+    "four-particle correlations"
+  ],
+  "type": "computational_prediction",
+  "status": "partially_resolved",
+  "recently_solved": false,
+  "year": 2025,
+  "evidence": "E3",
+  "tier": "research_frontier",
+  "checked": "2026-12-06",
+  "sources": [
+    {
+      "title": "Quantifying fluctuation signatures of the QCD critical point using maximum entropy freeze-out",
+      "venue": "Phys. Rev. D 113, 074010 (2026)",
+      "year": 2026,
+      "url": "https://arxiv.org/abs/2508.19237",
+      "role": "posed"
+    },
+    {
+      "venue": "Phys. Rev. C 92, 034912 (2015)",
+      "year": 2015,
+      "url": "https://arxiv.org/abs/1506.00645",
+      "role": "progress"
+    },
+    {
+      "title": "Freezing Out Fluctuations in Hydro+ Near the QCD Critical Point",
+      "venue": "Phys. Rev. D",
+      "year": 2022,
+      "url": "https://arxiv.org/abs/2204.00639",
+      "role": "progress"
+    },
+    {
+      "title": "Quantifying fluctuation signatures of the QCD critical point using maximum entropy freeze-out",
+      "venue": "Phys. Rev. D 113, 074010 (2026)",
+      "year": 2026,
+      "url": "https://arxiv.org/abs/2508.19237",
+      "role": "progress"
+    },
+    {
+      "venue": "Journal of Subatomic Particles and Cosmology",
+      "year": 2026,
+      "url": "https://arxiv.org/abs/2608.01957",
+      "role": "restated as open"
+    }
+  ],
+  "verification": "expert",
+  "still_open": "How do the sign, amplitude and chemical-potential position of each feature change when slow critical fluctuations of the baryon and energy densities evolve through the cooling fluid and are then converted into proton correlations by maximum-entropy particlization?",
+  "still_open_source": {
+    "url": "https://arxiv.org/abs/2608.01957",
+    "locator": "Sec. 5, Summary and looking forward"
+  },
+  "settled": [
+    {
+      "text": "Applies maximum-entropy freeze-out to a Padé and Lee–Yang constrained equilibrium equation of state. Critical correlators stay in equilibrium.",
+      "url": "https://arxiv.org/abs/2603.23635",
+      "locator": ""
+    },
+    {
+      "text": "Derives a confluent evolution system for non-Gaussian three-point correlations in relativistic stochastic hydrodynamics.",
+      "url": "https://arxiv.org/abs/2604.14110",
+      "locator": ""
+    },
+    {
+      "text": "Solves two- and three-point evolution in Bjorken flow for an uncharged fluid. Finite-density critical dynamics are a stated extension.",
+      "url": "https://arxiv.org/abs/2604.27730",
+      "locator": ""
+    }
+  ]
+}

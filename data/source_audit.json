@@ -1,0 +1,30 @@
+{
+  "primary_sources_inspected": [
+    "arXiv:2508.19237v2",
+    "arXiv:1506.00645v2",
+    "arXiv:2204.00639v1",
+    "arXiv:2603.23635v1",
+    "arXiv:2604.14110v1",
+    "arXiv:2604.27730v1",
+    "arXiv:2608.01957v2"
+  ],
+  "count": 16,
+  "items": [
+    {"id": 1, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1678", "label": "eq:kappa1", "verbatim": "(\\frac{\\k_{3}}{\\e b^{2}})", "issue": "Denominator exponent b^2 should be b^3 (compare eq:kappa1_evo1 L643)."},
+    {"id": 2, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1687", "label": "eq:kappa2", "verbatim": "(\\frac{\\k_{3}}{\\e b^{2}})", "issue": "Denominator exponent b^2 should be b^3."},
+    {"id": 3, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1696", "label": "eq:kappa3", "verbatim": "(\\frac{\\k_{3}}{\\e b^{2}}) F_2(M)+(\\frac{k_{2}}{b^2})^2 F_3(M)", "issue": "Denominator exponent b^2 should be b^3; bare k_2 instead of \\k_2."},
+    {"id": 4, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1699", "label": "eq:kappa3", "verbatim": "(\\frac{\\k_{3}}{\\e b^{2}}) F_{4}", "issue": "Denominator exponent b^2 should be b^3."},
+    {"id": 5, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1708", "label": "eq:kappa4", "verbatim": "=-4\\tau^{-1}_{\\eff} \\Bigg\\{", "issue": "Missing overall factor (\\e^2 b^4) on RHS (compare eq:kappa_evo L748; proved symbolically)."},
+    {"id": 6, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1710", "label": "eq:kappa4", "verbatim": "(\\frac{\\k_{3}}{\\e b^{2}}) F_3(M)", "issue": "Denominator exponent b^2 should be b^3."},
+    {"id": 7, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1713", "label": "eq:kappa4", "verbatim": "(\\frac{k_{2}}{b^2})^3 F_{4}", "issue": "Bare k_2 instead of \\k_2 macro."},
+    {"id": 8, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1717-1718", "label": "eq:kappa4", "verbatim": "3(\\frac{k_{3}}{\\e b^3})^3", "issue": "Exponent 3 should be 2 (proved symbolically from exact CGF Taylor expansion); bare k_3."},
+    {"id": 9, "arxiv": "1506.00645v2", "file": "cumulants_v2.tex", "line": "1721-1722", "label": "eq:kappa4", "verbatim": "+ +\\frac{\\e^{4}}{6}", "issue": "Duplicate plus sign."},
+    {"id": 10, "arxiv": "2508.19237v2", "file": "main.tex", "line": "297", "label": "Eq:Psing", "verbatim": "G_{\\rm{Ising}}(r(\\mu,T)\\, h(\\mu,T))", "issue": "Missing comma between arguments r and h.", "replicated_in": "2603.23635v1 main.tex L136 and L402"},
+    {"id": 11, "arxiv": "2508.19237v2", "file": "main.tex", "line": "752", "label": "Eq:IRCGAsToIRCH", "verbatim": "\\hat{\\Delta} G_{A_1\\dots A_k}=\\hat{\\Delta}H_{a_1a_2\\dots a_n} P^{a_1}_{A_1} P^{a_2}_{A_2}\\dots P^{a_n}_{A_k}", "issue": "Mixed order indices k and n (should all be k).", "replicated_in": "2603.23635v1 main.tex L365"},
+    {"id": 12, "arxiv": "2508.19237v2", "file": "main.tex", "line": "908", "label": "prose before Eq:omegaP", "verbatim": "\\hat{\\Delta}\\omega^{k}_{p_1 \\dots p_k}", "issue": "Spurious superscript k."},
+    {"id": 13, "arxiv": "2508.19237v2", "file": "main.tex", "line": "921", "label": "Eq:IRCOmegaGen", "verbatim": "\\Gamma_{B_2\\rightarrow p}P^{a_k}_{B_k}", "issue": "Subscript B_2 should be B_k."},
+    {"id": 14, "arxiv": "2508.19237v2", "file": "main.tex", "line": "1015", "label": "Sec. IV.A", "verbatim": "\\mu_B=600", "issue": "Should be \\mu_c=600 (critical point chemical potential)."},
+    {"id": 15, "arxiv": "2508.19237v2", "file": "main.tex", "line": "1244-1245, 1301-1302", "label": "Sec. IV.B", "verbatim": "\\Delta H_{kp}", "issue": "Hydrodynamic baryon-density correlator subscript should be kn, not kp."},
+    {"id": 16, "arxiv": "2508.19237v2", "file": "main.tex", "line": "1658, 1671, 1689, 1725, 1732", "label": "Eq:RJeKmj, Eq:Ren", "verbatim": "1+\\sum_{j=1}^k R_{j\\epsilon(k-j)n}", "issue": "Missing binomial factor C(k,j) between the sum at L1658 and the single-correlator ratios at L1671/1689/1725; for k=4 and R_{eps n}=-0.18, j=1 contributes 4*(-0.18)=-0.72 and net factor is (1-0.18)^4=0.452122 (54.79% reduction)."}
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "problem": "PC-015336",
+  "short_id": "PC-15336",
+  "title": "Nonequilibrium survival of the fourth proton factorial-cumulant dip",
+  "omitted_files_note": "Original Slurm submission script and raw scheduler stdout/stderr logs are omitted to avoid publishing cluster account, filesystem, or job metadata; compute parameters are documented in README.md.",
+  "files": [
+    {
+      "path": "archive/problem.json",
+      "sha256": "8ccf2074ce17a95a3161e4621f1e40c31b56a034864e698a68c585d0157fcccb"
+    },
+    {
+      "path": "archive/README.md",
+      "sha256": "de22ce9399250bd67f6402431914201df910f13810792a4053446be109a65ab1"
+    },
+    {
+      "path": "archive/solve.cpp",
+      "sha256": "6d77fb3206ddf968890fa99f1f8fefff0b156981defed77dd4adabeee240349e"
+    },
+    {
+      "path": "archive/stage.txt",
+      "sha256": "f002764ce6cf7c18b28a5d18d8d10a9879b3b06b34f5199461bf0d5d23f3996e"
+    },
+    {
+      "path": "archive/results_0.json.gz",
+      "sha256": "1b153723359a985f281c6350ea5fe09430e2db5f1d983341cd080ba589ded67c",
+      "decompressed_sha256": "ad1203d3f07b763e2535a66166fe5e574ad86533539e75da2fbc0416be97890e",
+      "volume": 32,
+      "rows": 9216,
+      "compression": "gzip -9 -n"
+    },
+    {
+      "path": "archive/results_1.json.gz",
+      "sha256": "c67ae6abf53cffc2857fffa1e942148373f26381ca21468c6b52ba4432f65cdf",
+      "decompressed_sha256": "0522391347f940c54d613af7bd1047da858dfec364dbc8d9a8713fb00ff409ca",
+      "volume": 64,
+      "rows": 9216,
+      "compression": "gzip -9 -n"
+    },
+    {
+      "path": "archive/results_2.json.gz",
+      "sha256": "25b472ec28e531d16291cff292f1e9f765f6d6f86a63f761b4b51d6a893c3dad",
+      "decompressed_sha256": "54b9f5718b7ab221d09b74aeb5f0ee9291280c25d57970f415cf062a59e4192e",
+      "volume": 128,
+      "rows": 9216,
+      "compression": "gzip -9 -n"
+    },
+    {
+      "path": "archive/results_3.json.gz",
+      "sha256": "7162b309ea26cba30247643fe26b27a8106cb8df91941be821a673f8f8b659b1",
+      "decompressed_sha256": "cd4de0c4c20a02293081b3f6ce16595dbe9b4968f33139476db48ce3629a23c6",
+      "volume": 256,
+      "rows": 9216,
+      "compression": "gzip -9 -n"
+    }
+  ]
+}
