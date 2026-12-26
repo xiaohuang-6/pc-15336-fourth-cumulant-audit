@@ -17,8 +17,9 @@
     "archived_rows": 36864,
     "archived_sign_flip_total": 18590,
     "archived_snr_lt5_total": 36864,
-    "archived_t_tot_max": 30.412035,
-    "archived_t_tot_min": 1.904692,
+    "archived_t_eff_max": 30.412035,
+    "archived_t_eff_min": 1.904692,
+    "archived_t_ramp_fixed": 30.72,
     "claim_type": "partial_result",
     "manifest_files": 8,
     "problem": "PC-015336",
@@ -35,9 +36,9 @@
     "thm2_fp_max_mass_err": "8.882e-15",
     "thm2_fp_z2_arch_V256": "2.913e-04",
     "thm2_fp_z2_arch_V32": "5.637e-03",
-    "thm2_fp_z2_fix_V256": "3.162e-04",
     "thm2_fp_z2_noramp_V256": "6.023e-05",
     "thm2_fp_z2_noramp_V32": "7.020e-04",
+    "thm2_fp_z2_noslow_V256": "3.162e-04",
     "thm2_fp_z2_sym_V256": "4.770e-18",
     "thm2_fp_z2_sym_V32": "5.898e-17",
     "thm2_fp_z2_z0zero_V256": "2.913e-04",
@@ -66,8 +67,8 @@
     },
     {
       "path": "README.md",
-      "size": 5776,
-      "sha256": "6659797516fa13aff706486000843dad448e9741f9460d7955464fda223a6ea4"
+      "size": 6275,
+      "sha256": "6d0401c93acca2fdaec38c0c84dae9876bbe11b708f1dc33a74612042ebcd2e7"
     },
     {
       "path": "archive/README.md",
@@ -111,8 +112,8 @@
     },
     {
       "path": "check_output.txt",
-      "size": 8396,
-      "sha256": "b835d20eb207e2141d9e4bd5bffa9a75a713448800391af7159cafb0389e4637"
+      "size": 8496,
+      "sha256": "13340010cfa75b561ca3313a3b876d24a692a8730b716fc72b8f0ad9c8bc61b1"
     },
     {
       "path": "data/archive_manifest.json",
@@ -126,28 +127,28 @@
     },
     {
       "path": "log.md",
-      "size": 5274,
-      "sha256": "07a7586a9a94be64566f9370af2aafacc83f6a4f7c67346f4a48b06ab0862677"
+      "size": 7130,
+      "sha256": "fba74ad86f789a2f62f4eb31af185e2467624db802d3560353e0f2056dbe2d5d"
     },
     {
       "path": "proof.md",
-      "size": 30781,
-      "sha256": "c0d52cb97416ecadeb6625fc16a11403fc03d20be732fbef1a051e1c77795c0b"
+      "size": 33559,
+      "sha256": "31c1607600d23b2a5c6357f776703c2ae680738a134c6725fdbd991918b4a547"
     },
     {
       "path": "scripts/audit_and_prove.py",
-      "size": 60954,
-      "sha256": "d9fe64eaabea6e05704f484ecc899cda004b98a6fe83bf0231e1cdfbae3240c9"
+      "size": 61557,
+      "sha256": "21fed8c911bd36bfdfcba14bf0060d6f198388877003a7e635c46750388bba29"
     },
     {
       "path": "src/solve_fixed.cpp",
-      "size": 29154,
-      "sha256": "5e5f8322cb4c6579498238eb54ea7092701fdee117f2b1561ae0b6ba86b83d6c"
+      "size": 29960,
+      "sha256": "88c56e27d0495d6e37559d82141698b3ad4a4013d8d14ff68b2d8581680f0300"
     },
     {
       "path": "trace/events.jsonl",
-      "size": 2928,
-      "sha256": "6290a35022ba4a02b45706f5ae693a0d6b5e1adb88d057796298f23bfa429b8f"
+      "size": 3549,
+      "sha256": "ea9fe1080f6a74afefa992ff490caaa57f2f6b2efb9a807b17f73e71087ba38e"
     },
     {
       "path": "verify.sh",

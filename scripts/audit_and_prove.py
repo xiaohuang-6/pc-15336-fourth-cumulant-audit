@@ -103,8 +103,8 @@ def audit_archive(shards: list[tuple[int, np.ndarray]], solver: pathlib.Path, ta
     max_z2_eq_k4 = 0.0
     max_z2_ex = 0.0
     max_tail_est_L4 = 0.0
-    t_tot_min = math.inf
-    t_tot_max = -math.inf
+    t_eff_min = math.inf
+    t_eff_max = -math.inf
     v3k4_mins = []
     v3k4_maxs = []
     neg_by_V = []
@@ -193,17 +193,19 @@ def audit_archive(shards: list[tuple[int, np.ndarray]], solver: pathlib.Path, ta
                 mp_checks += 1
                 assert rel < 1e-11, f"mpmath check failed V={V} ix={idx_x}: rel={rel}"
 
-            # Shrinking T_tot(x,y,t) & Bakry-Emery relaxation integral int_0^{T_tot} a(u(t)) dt
-            T_tot = np.zeros((GRID_N, GRID_N), dtype=np.float64)
+            # Effective integrated relaxation time T_eff = sum Gamma_j * dtau (fixed ramp duration 256*0.12 = 30.72)
+            # where Gamma_j = 1 / (1 + (1+t)*y/(a_j+0.05)) implements critical slowing down,
+            # and Bakry-Emery integral int_0^{30.72} Gamma(tau) a(tau) dtau = int_0^{T_eff} a(s) ds.
+            T_eff = np.zeros((GRID_N, GRID_N), dtype=np.float64)
             be_int = np.zeros((GRID_N, GRID_N), dtype=np.float64)
             for j in range(STEPS_ARCH):
                 u = j / (STEPS_ARCH - 1.0)
                 aa = a_exp[None, :] + 0.6 * (1.0 - u) ** 2
                 dt = 0.12 / (1.0 + (1.0 + t) * y_exp[:, None] / (aa + 0.05))
-                T_tot += dt
+                T_eff += dt
                 be_int += aa * dt
-            t_tot_min = min(t_tot_min, float(T_tot.min()))
-            t_tot_max = max(t_tot_max, float(T_tot.max()))
+            t_eff_min = min(t_eff_min, float(T_eff.min()))
+            t_eff_max = max(t_eff_max, float(T_eff.max()))
             min_be_integral = min(min_be_integral, float(be_int.min()))
             if t == 3:
                 be_at_worst_V256 = float(be_int[-1, 47])
@@ -287,8 +289,9 @@ def audit_archive(shards: list[tuple[int, np.ndarray]], solver: pathlib.Path, ta
         "arb_tail_ub_L40": arb_tail_ub_L40,
         "mpmath_80d_checks": mp_checks,
         "mpmath_max_rel_err": fmt_sci(mp_max_rel),
-        "t_tot_min": round(t_tot_min, 6),
-        "t_tot_max": round(t_tot_max, 6),
+        "t_ramp_fixed": 30.72,
+        "t_eff_min": round(t_eff_min, 6),
+        "t_eff_max": round(t_eff_max, 6),
         "min_be_integral": round(min_be_integral, 6),
         "be_worst_V256": round(be_at_worst_V256, 6),
         "v3k4_mins": [round(v, 3) for v in v3k4_mins],
@@ -500,8 +503,9 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
     E_fisher = sp.simplify(fisher_factor * ((n + 1) * E_m4 - 3 * (n - 1) * E_m2sq))
     assert sp.simplify(E_fisher - k4_s) == 0
 
-    # Zero-MC-noise Chang-Cooper Fokker-Planck vs archive vs fixed-T_tot=30.72 quench
-    # (exact mirror-symmetric 12x12 grid, V=32 and V=256), plus 2x2 (z0, ramp) parity ablation
+    # Zero-MC-noise Chang-Cooper Fokker-Planck: archived critical-slowing-down mobility Gamma_j
+    # (fixed ramp duration 256*0.12 = 30.72) vs no-slowing-down control (Gamma_j = 1, T_eff = 30.72)
+    # on exact mirror-symmetric 12x12 grids at V=32 and V=256, plus 2x2 (z0, ramp) parity ablation
     # and direct equilibrium-lag comparison (|k4_FP - k4_eq|, |mean_FP - mean_eq|, D_KL(p_FP || p_eq)).
     def _disc_kl_init(V_val: float, a_val: float, h_val: float, nz_val: int = 320,
                       L_val: float = 3.5, z0_val: float = -0.55, sig_val: float = 0.015) -> float:
@@ -527,11 +531,13 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
         for t, V in ((0, 32), (3, 256)):
             arch_r3 = shards[t][1].reshape(GRID_N, GRID_N, 11)
             f_arch = pathlib.Path(td) / f"fp_arch_{t}.json"
-            f_fix = pathlib.Path(td) / f"fp_fix_{t}.json"
+            f_noslow = pathlib.Path(td) / f"fp_noslow_{t}.json"
             subprocess.check_call([str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2", "archive", str(f_arch), "30.72", "-0.55", "0.25"])
-            subprocess.check_call([str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2", "fixedT", str(f_fix), "30.72", "-0.55", "0.25"])
+            subprocess.check_call([str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2", "noCSD", str(f_noslow), "30.72", "-0.55", "0.25"])
             da = np.array(json.loads(f_arch.read_text(encoding="utf-8"))["rows"], dtype=np.float64)
-            df = np.array(json.loads(f_fix.read_text(encoding="utf-8"))["rows"], dtype=np.float64)
+            df = np.array(json.loads(f_noslow.read_text(encoding="utf-8"))["rows"], dtype=np.float64)
+            assert float(da[:, 8].max()) <= 30.72 + 1e-12
+            assert np.max(np.abs(df[:, 8] - 30.72)) < 1e-12
             if tamper == "fp_mass_corrupt" and t == 0:
                 da[0, 10] = 1e-3
             if tamper == "fp_kl_nonneg" and t == 0:
@@ -549,11 +555,11 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
             k4_eq = arch_r3[qy, qx, 8]
             m1_eq = arch_r3[qy, qx, 6]
             k4_fp_arch = da[:, 7]
-            k4_fp_fix = df[:, 7]
+            k4_fp_noslow = df[:, 7]
             m1_fp_arch = da[:, 4]
             var_fp_arch = da[:, 5]
             kl_fp_arch = da[:, 12]
-            kl_fp_fix = df[:, 12]
+            kl_fp_noslow = df[:, 12]
 
             # Normalized z-score of (archive extra - E_plugin[FP]) using Gaussian-null SD at n=512
             c4_512 = float(exp_plug_c4.subs(n, SAMPLES_ARCH))
@@ -564,30 +570,30 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
 
             # Exact mirror-symmetric Z2 parity asymmetry (ix vs 11-ix)
             fp_a3 = da.reshape(12, 12, 13)
-            fp_f3 = df.reshape(12, 12, 13)
+            fp_n3 = df.reshape(12, 12, 13)
             z2_fp_arch = float(np.max(np.abs(fp_a3[:, :, 7] - fp_a3[:, ::-1, 7])))
-            z2_fp_fix = float(np.max(np.abs(fp_f3[:, :, 7] - fp_f3[:, ::-1, 7])))
+            z2_fp_noslow = float(np.max(np.abs(fp_n3[:, :, 7] - fp_n3[:, ::-1, 7])))
             z2_m1_arch = float(np.max(np.abs(fp_a3[:, :, 4] + fp_a3[:, ::-1, 4])))
             fp_stats[f"V{V}"] = {
                 "rmse_mc_vs_fp_arch": fmt_sci(float(np.sqrt(np.mean((ex_arch - k4_fp_arch) ** 2)))),
                 "rmse_fp_arch_vs_eq": fmt_sci(float(np.sqrt(np.mean((k4_fp_arch - k4_eq) ** 2)))),
-                "rmse_fp_fix_vs_eq": fmt_sci(float(np.sqrt(np.mean((k4_fp_fix - k4_eq) ** 2)))),
+                "rmse_fp_noslow_vs_eq": fmt_sci(float(np.sqrt(np.mean((k4_fp_noslow - k4_eq) ** 2)))),
                 "max_abs_k4_fp_arch_vs_eq": fmt_sci(float(np.max(np.abs(k4_fp_arch - k4_eq)))),
-                "max_abs_k4_fp_fix_vs_eq": fmt_sci(float(np.max(np.abs(k4_fp_fix - k4_eq)))),
+                "max_abs_k4_fp_noslow_vs_eq": fmt_sci(float(np.max(np.abs(k4_fp_noslow - k4_eq)))),
                 "max_abs_mean_fp_arch_vs_eq": fmt_sci(float(np.max(np.abs(m1_fp_arch - m1_eq)))),
                 "kl_fp_arch_median": round(float(np.median(kl_fp_arch)), 6),
                 "kl_fp_arch_max": round(float(np.max(kl_fp_arch)), 6),
-                "kl_fp_fix_median": round(float(np.median(kl_fp_fix)), 6),
-                "kl_fp_fix_max": round(float(np.max(kl_fp_fix)), 6),
+                "kl_fp_noslow_median": round(float(np.median(kl_fp_noslow)), 6),
+                "kl_fp_noslow_max": round(float(np.max(kl_fp_noslow)), 6),
                 "z_resid_mean": round(float(np.mean(z_resid)), 4),
                 "z_resid_std": round(float(np.std(z_resid)), 4),
                 "z2_fp_arch_max": fmt_sci(z2_fp_arch),
-                "z2_fp_fix_max": fmt_sci(z2_fp_fix),
+                "z2_fp_noslow_max": fmt_sci(z2_fp_noslow),
                 "z2_m1_arch_max": fmt_sci(z2_m1_arch),
                 "fp_arch_min": fmt_sci(float(k4_fp_arch.min())),
                 "fp_arch_max": fmt_sci(float(k4_fp_arch.max())),
-                "fp_fix_min": fmt_sci(float(k4_fp_fix.min())),
-                "fp_fix_max": fmt_sci(float(k4_fp_fix.max())),
+                "fp_noslow_min": fmt_sci(float(k4_fp_noslow.min())),
+                "fp_noslow_max": fmt_sci(float(k4_fp_noslow.max())),
             }
 
             # 2x2 factorial ablation separating initial condition z(0) vs field ramp h_j = h - ramp*(1-u_j)
@@ -683,7 +689,7 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
                 for j in range(STEPS_ARCH)
             )
             slowest_corner_lag[f"V{V}"] = {
-                "T_tot": round(float(fp_s320["T_tot"]), 6),
+                "T_eff": round(float(fp_s320["T_eff"]), 6),
                 "eq_mean": fmt_sci(float(eq_s["mean"])),
                 "eq_k4": fmt_sci(float(eq_s["k4"])),
                 "fp_mean_320": fmt_sci(float(fp_s320["mean"])),
@@ -1170,8 +1176,9 @@ def main() -> int:
         "archived_max_eq_diff": a_res["max_eq_diff_vs_fixed"],
         "archived_max_z2_eq_k4": a_res["max_z2_eq_k4"],
         "archived_max_z2_ex": a_res["max_z2_ex"],
-        "archived_t_tot_min": a_res["t_tot_min"],
-        "archived_t_tot_max": a_res["t_tot_max"],
+        "archived_t_ramp_fixed": a_res["t_ramp_fixed"],
+        "archived_t_eff_min": a_res["t_eff_min"],
+        "archived_t_eff_max": a_res["t_eff_max"],
         "archived_min_be_integral": a_res["min_be_integral"],
         "archived_arb_tail_ub_L25": a_res["arb_tail_ub_L25"],
         "archived_arb_tail_ub_L40": a_res["arb_tail_ub_L40"],
@@ -1191,7 +1198,7 @@ def main() -> int:
         "thm2_fp_z2_noramp_V32": t2["parity_ablation"]["V32"]["z0m055_ramp0"]["z2_k4"],
         "thm2_fp_z2_sym_V32": t2["parity_ablation"]["V32"]["z00_ramp0"]["z2_k4"],
         "thm2_fp_z2_arch_V256": t2["fp_grid_stats"]["V256"]["z2_fp_arch_max"],
-        "thm2_fp_z2_fix_V256": t2["fp_grid_stats"]["V256"]["z2_fp_fix_max"],
+        "thm2_fp_z2_noslow_V256": t2["fp_grid_stats"]["V256"]["z2_fp_noslow_max"],
         "thm2_fp_z2_z0zero_V256": t2["parity_ablation"]["V256"]["z00_ramp025"]["z2_k4"],
         "thm2_fp_z2_noramp_V256": t2["parity_ablation"]["V256"]["z0m055_ramp0"]["z2_k4"],
         "thm2_fp_z2_sym_V256": t2["parity_ablation"]["V256"]["z00_ramp0"]["z2_k4"],

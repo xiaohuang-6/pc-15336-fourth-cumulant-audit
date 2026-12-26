@@ -10,14 +10,18 @@
 //   replay-check <t> <archive_results_t.json>
 //     Replays archived solve.cpp PRNG/Euler-Maruyama & quadrature bit-for-bit
 //     against all 9216 rows and prints max differences and pass status.
-//   fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|fixedT> <out.json> [Ttot=30.72] [z0=-0.55] [ramp_amp=0.25]
+//   fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|noCSD> <out.json> [T_eff=30.72] [z0=-0.55] [ramp_amp=0.25]
 //     Zero-MC-noise 1D Chang-Cooper positivity-preserving, mass-conserving
 //     Fokker-Planck PDE solver (implicit backward Euler via Thomas algorithm).
-//     Outputs [qx,qy,x,y,mean,k2,k3,k4,T_tot,min_p,mass_err,edge_mass,kl_eq].
-//   fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <substeps> <Ttot_override> <z0> <sigma0> [ramp_amp=0.25]
+//     mode=archive uses the archived critical-slowing-down mobility Gamma_j = 1/(1+(1+t)y/(a_j+0.05))
+//     with fixed ramp step dtau=0.12 (ramp duration 256*0.12=30.72). mode=noCSD switches slowing down
+//     OFF using uniform step dt = T_eff/(256*substeps) (Gamma_j = 1 when T_eff = 30.72).
+//     Outputs [qx,qy,x,y,mean,k2,k3,k4,T_eff,min_p,mass_err,edge_mass,kl_eq].
+//   fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <substeps> <T_eff_override> <z0> <sigma0> [ramp_amp=0.25]
 //     Single-point Fokker-Planck evolution from narrow Gaussian N(z0, sigma0^2).
-//     If Ttot_override <= 0, uses the archived shrinking dt schedule.
-//   mc-point <V> <a> <b> <h> <y> <t> <samples> <substeps> <Ttot_override> <seed>
+//     If T_eff_override <= 0, uses the archived critical-slowing-down step dt_j = Gamma_j * 0.12.
+//     If T_eff_override > 0, uses uniform dt (switches slowing down off; 30.72 => Gamma_j = 1).
+//   mc-point <V> <a> <b> <h> <y> <t> <samples> <substeps> <T_eff_override> <seed>
 //     Fixed-or-archived Langevin MC reporting both biased plug-in k4 and
 //     Fisher's unbiased k4 estimator plus exact Gaussian-null SE.
 //   eq-point <V> <a> <b> <h> <L> <bins>
@@ -178,7 +182,7 @@ void solve_tridiag(const std::vector<double>& sub,
 
 struct FpSummary {
     Moments4 mom;
-    double T_tot;
+    double T_eff;
     double min_p;
     double mass_err;
     double edge_mass;
@@ -192,7 +196,7 @@ struct FpSummary {
 // stationary distribution equals exp(-V U(z)) at cell centers up to machine precision,
 // and the backward-Euler matrix is an M-matrix (exact mass conservation & positivity).
 FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, int t_idx,
-                              int nz, double L, int substeps, double Ttot_override,
+                              int nz, double L, int substeps, double T_eff_override,
                               double z0, double sigma0, double c = 0.0, double ramp_amp = 0.25) {
     const double dz = (2.0 * L) / static_cast<double>(nz);
     const double D = 1.0 / V;
@@ -236,13 +240,16 @@ FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, 
     std::vector<double> cprime(n, 0.0), dprime(n, 0.0), pnext(n, 0.0);
 
     const int outer = kArchSteps;
-    double T_tot = 0.0;
+    double T_eff = 0.0;
     double min_p = 1.0;
 
-    // Precompute schedule matching archived solve.cpp when Ttot_override <= 0.
-    // Note: archived loop uses u = j / 255.0 for j = 0..255 with fixed 256 steps.
-    const double fixed_dt = (Ttot_override > 0.0)
-        ? (Ttot_override / static_cast<double>(outer * substeps))
+    // Schedule matching archived solve.cpp when T_eff_override <= 0:
+    // fixed ramp duration 256*0.12 = 30.72 (u = j/255.0 for j = 0..255) with
+    // critical-slowing-down mobility Gamma_j = 1 / (1 + (1+t)*y/(a_j+0.05)),
+    // giving effective relaxation-time step dt_arch = Gamma_j * 0.12.
+    // Setting T_eff_override > 0 switches slowing down OFF (Gamma_j = 1 at 30.72).
+    const double fixed_dt = (T_eff_override > 0.0)
+        ? (T_eff_override / static_cast<double>(outer * substeps))
         : 0.0;
 
     for (int j = 0; j < outer; ++j) {
@@ -250,10 +257,10 @@ FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, 
         const double aa = a + 0.6 * (1.0 - u) * (1.0 - u);
         const double hh = h - ramp_amp * (1.0 - u);
         const double dt_arch = 0.12 / (1.0 + static_cast<double>(1 + t_idx) * y / (aa + 0.05));
-        const double dt_sub = (Ttot_override > 0.0) ? fixed_dt : (dt_arch / static_cast<double>(substeps));
+        const double dt_sub = (T_eff_override > 0.0) ? fixed_dt : (dt_arch / static_cast<double>(substeps));
 
         for (int s = 0; s < substeps; ++s) {
-            T_tot += dt_sub;
+            T_eff += dt_sub;
             // Reset matrix: p^{n+1}_k + (dt/dz) * (J_{k+1/2} - J_{k-1/2}) = p^n_k
             // where J_{k+1/2} = -(D/dz) [ B(-Pe) p_{k+1} - B(+Pe) p_k ],
             // with Pe = V * (U(z_{k+1}) - U(z_k)) so stationary J=0 gives p_{k+1}/p_k = exp(-Pe).
@@ -333,7 +340,7 @@ FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, 
     out.mom.k2 = mu2;
     out.mom.k3 = mu3;
     out.mom.k4 = mu4 - 3.0 * mu2 * mu2;
-    out.T_tot = T_tot;
+    out.T_eff = T_eff;
     out.min_p = min_p;
     out.mass_err = std::abs(mass - 1.0);
     out.edge_mass = (p[0] + p[n - 1]) * dz;
@@ -541,7 +548,7 @@ int main(int argc, char** argv) {
         if (cmd == "fp-point") {
             if (argc < 14) {
                 throw std::invalid_argument(
-                    "fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <substeps> <Ttot_override> <z0> <sigma0> [ramp_amp=0.25]");
+                    "fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <substeps> <T_eff_override> <z0> <sigma0> [ramp_amp=0.25]");
             }
             const double ramp_arg = (argc >= 15) ? std::stod(argv[14]) : 0.25;
             const FpSummary s = solve_fokker_planck(
@@ -554,7 +561,7 @@ int main(int argc, char** argv) {
                       << ",\"k2\":" << s.mom.k2
                       << ",\"k3\":" << s.mom.k3
                       << ",\"k4\":" << s.mom.k4
-                      << ",\"T_tot\":" << s.T_tot
+                      << ",\"T_eff\":" << s.T_eff
                       << ",\"min_p\":" << s.min_p
                       << ",\"mass_err\":" << s.mass_err
                       << ",\"edge_mass\":" << s.edge_mass
@@ -566,7 +573,7 @@ int main(int argc, char** argv) {
         if (cmd == "fp-grid") {
             if (argc < 10) {
                 throw std::invalid_argument(
-                    "fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|fixedT> <out.json> [Ttot=30.72] [z0=-0.55] [ramp_amp=0.25]");
+                    "fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|noCSD> <out.json> [T_eff=30.72] [z0=-0.55] [ramp_amp=0.25]");
             }
             const int t_idx = std::stoi(argv[2]);
             const int nx = std::stoi(argv[3]);
@@ -575,11 +582,14 @@ int main(int argc, char** argv) {
             const double L = std::stod(argv[6]);
             const int substeps = std::stoi(argv[7]);
             const std::string mode = argv[8];
+            if (mode != "archive" && mode != "noCSD") {
+                throw std::invalid_argument("mode must be 'archive' or 'noCSD'");
+            }
             const std::string out_path = argv[9];
-            const double Ttot_arg = (argc >= 11) ? std::stod(argv[10]) : 30.72;
+            const double T_eff_arg = (argc >= 11) ? std::stod(argv[10]) : 30.72;
             const double z0_arg = (argc >= 12) ? std::stod(argv[11]) : -0.55;
             const double ramp_arg = (argc >= 13) ? std::stod(argv[12]) : 0.25;
-            const double Ttot_ov = (mode == "fixedT") ? Ttot_arg : -1.0;
+            const double T_eff_ov = (mode == "noCSD") ? T_eff_arg : -1.0;
             const double V = static_cast<double>(32 << t_idx);
 
             std::ofstream out(out_path);
@@ -601,11 +611,11 @@ int main(int argc, char** argv) {
                     const double a = 0.02 + 0.3 * (2.0 * x - 1.0) * (2.0 * x - 1.0);
                     const double h = 0.22 * (x - 0.5);
                     const FpSummary s = solve_fokker_planck(
-                        V, a, 1.0, h, y, t_idx, nz, L, substeps, Ttot_ov, z0_arg, 0.015, 0.0, ramp_arg);
+                        V, a, 1.0, h, y, t_idx, nz, L, substeps, T_eff_ov, z0_arg, 0.015, 0.0, ramp_arg);
                     out << (first ? "" : ",")
                         << "[" << qx << "," << qy << "," << x << "," << y << ","
                         << s.mom.m1 << "," << s.mom.k2 << "," << s.mom.k3 << "," << s.mom.k4 << ","
-                        << s.T_tot << "," << s.min_p << "," << s.mass_err << "," << s.edge_mass << ","
+                        << s.T_eff << "," << s.min_p << "," << s.mass_err << "," << s.edge_mass << ","
                         << s.kl_eq << "]";
                     first = false;
                 }
@@ -617,7 +627,7 @@ int main(int argc, char** argv) {
         if (cmd == "mc-point") {
             if (argc < 12) {
                 throw std::invalid_argument(
-                    "mc-point <V> <a> <b> <h> <y> <t> <samples> <substeps> <Ttot_override> <seed>");
+                    "mc-point <V> <a> <b> <h> <y> <t> <samples> <substeps> <T_eff_override> <seed>");
             }
             const double V = std::stod(argv[2]);
             const double a = std::stod(argv[3]);
@@ -627,7 +637,7 @@ int main(int argc, char** argv) {
             const int t_idx = std::stoi(argv[7]);
             const int samples = std::stoi(argv[8]);
             const int substeps = std::stoi(argv[9]);
-            const double Ttot_ov = std::stod(argv[10]);
+            const double T_eff_ov = std::stod(argv[10]);
             const unsigned long long seed = std::stoull(argv[11]);
             if (samples < 4) {
                 throw std::invalid_argument("samples must be >= 4 for Fisher k4");
@@ -636,14 +646,14 @@ int main(int argc, char** argv) {
             std::normal_distribution<double> norm;
             std::vector<double> zs(static_cast<std::size_t>(samples));
             const int total_steps = kArchSteps * substeps;
-            const double fixed_dt = (Ttot_ov > 0.0) ? (Ttot_ov / static_cast<double>(total_steps)) : 0.0;
+            const double fixed_dt = (T_eff_ov > 0.0) ? (T_eff_ov / static_cast<double>(total_steps)) : 0.0;
             for (int q = 0; q < samples; ++q) {
                 double z = -0.55;
                 for (int j = 0; j < kArchSteps; ++j) {
                     const double u = static_cast<double>(j) / static_cast<double>(kArchSteps - 1);
                     const double aa = a + 0.6 * (1.0 - u) * (1.0 - u);
                     const double hh = h - 0.25 * (1.0 - u);
-                    const double dt = (Ttot_ov > 0.0)
+                    const double dt = (T_eff_ov > 0.0)
                         ? fixed_dt
                         : (0.12 / (1.0 + static_cast<double>(1 + t_idx) * y / (aa + 0.05))) / static_cast<double>(substeps);
                     const double noise_s = std::sqrt(2.0 * dt / V);
