@@ -10,10 +10,11 @@
 //   replay-check <t> <archive_results_t.json>
 //     Replays archived solve.cpp PRNG/Euler-Maruyama & quadrature bit-for-bit
 //     against all 9216 rows and prints max differences and pass status.
-//   fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|fixedT> <out.json>
+//   fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|fixedT> <out.json> [Ttot=30.72] [z0=-0.55] [ramp_amp=0.25]
 //     Zero-MC-noise 1D Chang-Cooper positivity-preserving, mass-conserving
 //     Fokker-Planck PDE solver (implicit backward Euler via Thomas algorithm).
-//   fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <steps> <Ttot_override> <z0> <sigma0>
+//     Outputs [qx,qy,x,y,mean,k2,k3,k4,T_tot,min_p,mass_err,edge_mass,kl_eq].
+//   fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <substeps> <Ttot_override> <z0> <sigma0> [ramp_amp=0.25]
 //     Single-point Fokker-Planck evolution from narrow Gaussian N(z0, sigma0^2).
 //     If Ttot_override <= 0, uses the archived shrinking dt schedule.
 //   mc-point <V> <a> <b> <h> <y> <t> <samples> <substeps> <Ttot_override> <seed>
@@ -181,17 +182,18 @@ struct FpSummary {
     double min_p;
     double mass_err;
     double edge_mass;
+    double kl_eq;
 };
 
 // Implicit backward-Euler Chang-Cooper solver for
 //   dp/dt = d/dz [ U'(z,t) p + (1/V) dp/dz ]
 // with zero-flux boundaries at z = +-L.
 // Because the flux uses exact Scharfetter-Gummel / Bernoulli weights, the discrete
-// stationary distribution equals exp(-V U(z)) at cell centers up to midpoint O(dz^2),
+// stationary distribution equals exp(-V U(z)) at cell centers up to machine precision,
 // and the backward-Euler matrix is an M-matrix (exact mass conservation & positivity).
 FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, int t_idx,
                               int nz, double L, int substeps, double Ttot_override,
-                              double z0, double sigma0, double c = 0.0) {
+                              double z0, double sigma0, double c = 0.0, double ramp_amp = 0.25) {
     const double dz = (2.0 * L) / static_cast<double>(nz);
     const double D = 1.0 / V;
     std::vector<double> z(static_cast<std::size_t>(nz));
@@ -246,7 +248,7 @@ FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, 
     for (int j = 0; j < outer; ++j) {
         const double u = static_cast<double>(j) / static_cast<double>(outer - 1);
         const double aa = a + 0.6 * (1.0 - u) * (1.0 - u);
-        const double hh = h - 0.25 * (1.0 - u);
+        const double hh = h - ramp_amp * (1.0 - u);
         const double dt_arch = 0.12 / (1.0 + static_cast<double>(1 + t_idx) * y / (aa + 0.05));
         const double dt_sub = (Ttot_override > 0.0) ? fixed_dt : (dt_arch / static_cast<double>(substeps));
 
@@ -302,6 +304,30 @@ FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, 
         mu3 += wk * d2 * d;
         mu4 += wk * d2 * d2;
     }
+    // Exact discrete relative entropy D_KL(p_FP || p_eq) on the same cell centers
+    // (where p_eq is the exact stationary state of the Chang-Cooper operator).
+    double max_phi_eq = -std::numeric_limits<double>::infinity();
+    for (int k = 0; k < nz; ++k) {
+        const double phi_k = potential_phi(z[static_cast<std::size_t>(k)], V, a, b, c, h);
+        if (phi_k > max_phi_eq) {
+            max_phi_eq = phi_k;
+        }
+    }
+    double Z_eq_sum = 0.0;
+    for (int k = 0; k < nz; ++k) {
+        Z_eq_sum += std::exp(potential_phi(z[static_cast<std::size_t>(k)], V, a, b, c, h) - max_phi_eq);
+    }
+    const double logZ_eq = std::log(Z_eq_sum * dz);
+    double kl_eq = 0.0;
+    for (int k = 0; k < nz; ++k) {
+        const std::size_t idx = static_cast<std::size_t>(k);
+        const double pk = p[idx] / mass;
+        if (pk > 0.0) {
+            const double log_peq = (potential_phi(z[idx], V, a, b, c, h) - max_phi_eq) - logZ_eq;
+            kl_eq += pk * dz * (std::log(pk) - log_peq);
+        }
+    }
+
     FpSummary out{};
     out.mom.m1 = m1;
     out.mom.k2 = mu2;
@@ -311,6 +337,7 @@ FpSummary solve_fokker_planck(double V, double a, double b, double h, double y, 
     out.min_p = min_p;
     out.mass_err = std::abs(mass - 1.0);
     out.edge_mass = (p[0] + p[n - 1]) * dz;
+    out.kl_eq = kl_eq;
     return out;
 }
 
@@ -514,12 +541,14 @@ int main(int argc, char** argv) {
         if (cmd == "fp-point") {
             if (argc < 14) {
                 throw std::invalid_argument(
-                    "fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <substeps> <Ttot_override> <z0> <sigma0>");
+                    "fp-point <V> <a> <b> <h> <y> <t> <nz> <L> <substeps> <Ttot_override> <z0> <sigma0> [ramp_amp=0.25]");
             }
+            const double ramp_arg = (argc >= 15) ? std::stod(argv[14]) : 0.25;
             const FpSummary s = solve_fokker_planck(
                 std::stod(argv[2]), std::stod(argv[3]), std::stod(argv[4]), std::stod(argv[5]),
                 std::stod(argv[6]), std::stoi(argv[7]), std::stoi(argv[8]), std::stod(argv[9]),
-                std::stoi(argv[10]), std::stod(argv[11]), std::stod(argv[12]), std::stod(argv[13]));
+                std::stoi(argv[10]), std::stod(argv[11]), std::stod(argv[12]), std::stod(argv[13]),
+                0.0, ramp_arg);
             std::cout << std::setprecision(17)
                       << "{\"mean\":" << s.mom.m1
                       << ",\"k2\":" << s.mom.k2
@@ -529,6 +558,7 @@ int main(int argc, char** argv) {
                       << ",\"min_p\":" << s.min_p
                       << ",\"mass_err\":" << s.mass_err
                       << ",\"edge_mass\":" << s.edge_mass
+                      << ",\"kl_eq\":" << s.kl_eq
                       << "}\n";
             return 0;
         }
@@ -536,7 +566,7 @@ int main(int argc, char** argv) {
         if (cmd == "fp-grid") {
             if (argc < 10) {
                 throw std::invalid_argument(
-                    "fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|fixedT> <out.json> [Ttot=30.72]");
+                    "fp-grid <t> <nx> <ny> <nz> <L> <substeps> <mode:archive|fixedT> <out.json> [Ttot=30.72] [z0=-0.55] [ramp_amp=0.25]");
             }
             const int t_idx = std::stoi(argv[2]);
             const int nx = std::stoi(argv[3]);
@@ -547,6 +577,8 @@ int main(int argc, char** argv) {
             const std::string mode = argv[8];
             const std::string out_path = argv[9];
             const double Ttot_arg = (argc >= 11) ? std::stod(argv[10]) : 30.72;
+            const double z0_arg = (argc >= 12) ? std::stod(argv[11]) : -0.55;
+            const double ramp_arg = (argc >= 13) ? std::stod(argv[12]) : 0.25;
             const double Ttot_ov = (mode == "fixedT") ? Ttot_arg : -1.0;
             const double V = static_cast<double>(32 << t_idx);
 
@@ -556,22 +588,25 @@ int main(int argc, char** argv) {
             }
             out << std::setprecision(17)
                 << "{\"V\":" << (32 << t_idx) << ",\"t\":" << t_idx
-                << ",\"mode\":\"" << mode << "\",\"rows\":[";
+                << ",\"mode\":\"" << mode << "\",\"z0\":" << z0_arg
+                << ",\"ramp_amp\":" << ramp_arg << ",\"rows\":[";
             bool first = true;
             for (int iy = 0; iy < ny; ++iy) {
-                const int qy = (ny == 1) ? 0 : (iy * (kGridN - 1)) / (ny - 1);
+                const int qy = (ny == 1) ? 0 : (iy * (kGridN - 1) + (ny - 1) / 2) / (ny - 1);
                 const double y = (static_cast<double>(qy) + 0.5) / static_cast<double>(kGridN);
                 for (int ix = 0; ix < nx; ++ix) {
-                    const int qx = (nx == 1) ? 0 : (ix * (kGridN - 1)) / (nx - 1);
+                    // Rounded index ensures exact mirror pairs qx(ix) + qx(nx-1-ix) == kGridN - 1 for even nx.
+                    const int qx = (nx == 1) ? 0 : (ix * (kGridN - 1) + (nx - 1) / 2) / (nx - 1);
                     const double x = (static_cast<double>(qx) + 0.5) / static_cast<double>(kGridN);
                     const double a = 0.02 + 0.3 * (2.0 * x - 1.0) * (2.0 * x - 1.0);
                     const double h = 0.22 * (x - 0.5);
                     const FpSummary s = solve_fokker_planck(
-                        V, a, 1.0, h, y, t_idx, nz, L, substeps, Ttot_ov, -0.55, 0.015);
+                        V, a, 1.0, h, y, t_idx, nz, L, substeps, Ttot_ov, z0_arg, 0.015, 0.0, ramp_arg);
                     out << (first ? "" : ",")
                         << "[" << qx << "," << qy << "," << x << "," << y << ","
                         << s.mom.m1 << "," << s.mom.k2 << "," << s.mom.k3 << "," << s.mom.k4 << ","
-                        << s.T_tot << "," << s.min_p << "," << s.mass_err << "," << s.edge_mass << "]";
+                        << s.T_tot << "," << s.min_p << "," << s.mass_err << "," << s.edge_mass << ","
+                        << s.kl_eq << "]";
                     first = false;
                 }
             }

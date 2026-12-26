@@ -440,8 +440,11 @@ def prove_theorem1(tamper: str | None = None) -> dict:
     assert abs(quartic_vk4 - (m4q - 3 * m2q**2)) < mp.mpf('1e-30')
     assert abs(quartic_binder - (1 - m4q / (3 * m2q**2))) < mp.mpf('1e-30')
 
-    # Bakry-Emery LSI rate check: for d/dt rho = d/dz (U' rho + V^-1 d rho/dz),
-    # Fisher info gives d/dt KL <= - (2 * rho_LSI / V) KL with rho_LSI >= V * a_min -> rate >= 2 * a_min
+    # Bakry-Emery LSI rate check (fixed potential only; relative-entropy upper bound):
+    # For a FIXED potential U with U'' >= a_min > 0, d/dt rho = d/dz (U' rho + V^-1 d rho/dz)
+    # satisfies rho_LSI >= V * a_min -> d/dt D_KL <= -(2 * rho_LSI / V) D_KL <= -2 * a_min * D_KL.
+    # This upper bound cannot establish a nonzero lower bound on remaining distance from equilibrium
+    # and does not apply directly to a time-dependent quench; lag is measured directly via FP in Theorem 2.
     be_rate = 2
     if tamper == "thm1_be_rate":
         be_rate = 1
@@ -497,9 +500,27 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
     E_fisher = sp.simplify(fisher_factor * ((n + 1) * E_m4 - 3 * (n - 1) * E_m2sq))
     assert sp.simplify(E_fisher - k4_s) == 0
 
-    # Zero-MC-noise Chang-Cooper Fokker-Planck vs archive vs fixed-T_tot=30.72 quench (12x12 grid, V=32 and V=256)
+    # Zero-MC-noise Chang-Cooper Fokker-Planck vs archive vs fixed-T_tot=30.72 quench
+    # (exact mirror-symmetric 12x12 grid, V=32 and V=256), plus 2x2 (z0, ramp) parity ablation
+    # and direct equilibrium-lag comparison (|k4_FP - k4_eq|, |mean_FP - mean_eq|, D_KL(p_FP || p_eq)).
+    def _disc_kl_init(V_val: float, a_val: float, h_val: float, nz_val: int = 320,
+                      L_val: float = 3.5, z0_val: float = -0.55, sig_val: float = 0.015) -> float:
+        dz_v = 2.0 * L_val / nz_val
+        z_v = -L_val + (np.arange(nz_val, dtype=np.float64) + 0.5) * dz_v
+        p0_v = np.exp(-0.5 * ((z_v - z0_val) / sig_val) ** 2)
+        p0_v /= (p0_v.sum() * dz_v)
+        phi_v = -V_val * (0.5 * a_val * z_v**2 + 0.25 * z_v**4 + z_v**6 / 6.0 - h_val * z_v)
+        phi_s = phi_v - phi_v.max()
+        log_z = math.log(float(np.sum(np.exp(phi_s)) * dz_v))
+        log_peq = phi_s - log_z
+        mask = p0_v > 0.0
+        return float(np.sum(p0_v[mask] * dz_v * (np.log(p0_v[mask]) - log_peq[mask])))
+
     with tempfile.TemporaryDirectory() as td:
         fp_stats = {}
+        parity_ablation = {}
+        arch_max_z2_decomp = {}
+        slowest_corner_lag = {}
         max_mass_err = 0.0
         min_p_all = math.inf
         max_edge_mass = 0.0
@@ -507,25 +528,32 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
             arch_r3 = shards[t][1].reshape(GRID_N, GRID_N, 11)
             f_arch = pathlib.Path(td) / f"fp_arch_{t}.json"
             f_fix = pathlib.Path(td) / f"fp_fix_{t}.json"
-            subprocess.check_call([str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2", "archive", str(f_arch)])
-            subprocess.check_call([str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2", "fixedT", str(f_fix), "30.72"])
+            subprocess.check_call([str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2", "archive", str(f_arch), "30.72", "-0.55", "0.25"])
+            subprocess.check_call([str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2", "fixedT", str(f_fix), "30.72", "-0.55", "0.25"])
             da = np.array(json.loads(f_arch.read_text(encoding="utf-8"))["rows"], dtype=np.float64)
             df = np.array(json.loads(f_fix.read_text(encoding="utf-8"))["rows"], dtype=np.float64)
             if tamper == "fp_mass_corrupt" and t == 0:
                 da[0, 10] = 1e-3
+            if tamper == "fp_kl_nonneg" and t == 0:
+                da[0, 12] = -1e-3
             max_mass_err = max(max_mass_err, float(da[:, 10].max()), float(df[:, 10].max()))
             min_p_all = min(min_p_all, float(da[:, 9].min()), float(df[:, 9].min()))
             max_edge_mass = max(max_edge_mass, float(da[:, 11].max()), float(df[:, 11].max()))
             assert max_mass_err < 1e-12 and min_p_all >= -1e-30 and max_edge_mass < 1e-12
+            assert float(da[:, 12].min()) >= -1e-12 and float(df[:, 12].min()) >= -1e-12, "Gibbs inequality violated: negative KL"
 
             # Match archive extra rows at exact (qx, qy)
             qx = da[:, 0].astype(int)
             qy = da[:, 1].astype(int)
             ex_arch = arch_r3[qy, qx, 10]
             k4_eq = arch_r3[qy, qx, 8]
+            m1_eq = arch_r3[qy, qx, 6]
             k4_fp_arch = da[:, 7]
             k4_fp_fix = df[:, 7]
+            m1_fp_arch = da[:, 4]
             var_fp_arch = da[:, 5]
+            kl_fp_arch = da[:, 12]
+            kl_fp_fix = df[:, 12]
 
             # Normalized z-score of (archive extra - E_plugin[FP]) using Gaussian-null SD at n=512
             c4_512 = float(exp_plug_c4.subs(n, SAMPLES_ARCH))
@@ -534,23 +562,140 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
             sd_512 = math.sqrt(24.0 / SAMPLES_ARCH) * (var_fp_arch ** 2)
             z_resid = (ex_arch - exp_ex_512) / sd_512
 
-            # Z2 parity asymmetry (ix vs 11-ix) for fixed-T vs archived shrinking-T
-            fp_a3 = da.reshape(12, 12, 12)
-            fp_f3 = df.reshape(12, 12, 12)
+            # Exact mirror-symmetric Z2 parity asymmetry (ix vs 11-ix)
+            fp_a3 = da.reshape(12, 12, 13)
+            fp_f3 = df.reshape(12, 12, 13)
             z2_fp_arch = float(np.max(np.abs(fp_a3[:, :, 7] - fp_a3[:, ::-1, 7])))
             z2_fp_fix = float(np.max(np.abs(fp_f3[:, :, 7] - fp_f3[:, ::-1, 7])))
+            z2_m1_arch = float(np.max(np.abs(fp_a3[:, :, 4] + fp_a3[:, ::-1, 4])))
             fp_stats[f"V{V}"] = {
                 "rmse_mc_vs_fp_arch": fmt_sci(float(np.sqrt(np.mean((ex_arch - k4_fp_arch) ** 2)))),
                 "rmse_fp_arch_vs_eq": fmt_sci(float(np.sqrt(np.mean((k4_fp_arch - k4_eq) ** 2)))),
                 "rmse_fp_fix_vs_eq": fmt_sci(float(np.sqrt(np.mean((k4_fp_fix - k4_eq) ** 2)))),
+                "max_abs_k4_fp_arch_vs_eq": fmt_sci(float(np.max(np.abs(k4_fp_arch - k4_eq)))),
+                "max_abs_k4_fp_fix_vs_eq": fmt_sci(float(np.max(np.abs(k4_fp_fix - k4_eq)))),
+                "max_abs_mean_fp_arch_vs_eq": fmt_sci(float(np.max(np.abs(m1_fp_arch - m1_eq)))),
+                "kl_fp_arch_median": round(float(np.median(kl_fp_arch)), 6),
+                "kl_fp_arch_max": round(float(np.max(kl_fp_arch)), 6),
+                "kl_fp_fix_median": round(float(np.median(kl_fp_fix)), 6),
+                "kl_fp_fix_max": round(float(np.max(kl_fp_fix)), 6),
                 "z_resid_mean": round(float(np.mean(z_resid)), 4),
                 "z_resid_std": round(float(np.std(z_resid)), 4),
                 "z2_fp_arch_max": fmt_sci(z2_fp_arch),
                 "z2_fp_fix_max": fmt_sci(z2_fp_fix),
+                "z2_m1_arch_max": fmt_sci(z2_m1_arch),
                 "fp_arch_min": fmt_sci(float(k4_fp_arch.min())),
                 "fp_arch_max": fmt_sci(float(k4_fp_arch.max())),
                 "fp_fix_min": fmt_sci(float(k4_fp_fix.min())),
                 "fp_fix_max": fmt_sci(float(k4_fp_fix.max())),
+            }
+
+            # 2x2 factorial ablation separating initial condition z(0) vs field ramp h_j = h - ramp*(1-u_j)
+            ab_v = {}
+            ab_runs = [
+                ("z0m055_ramp025", -0.55, 0.25, da),
+            ]
+            for label, z0_v, ramp_v in (
+                ("z00_ramp025", 0.0, 0.25),
+                ("z0m055_ramp0", -0.55, 0.0),
+                ("z00_ramp0", 0.0, 0.0),
+            ):
+                fp_ab_p = pathlib.Path(td) / f"fp_ab_{t}_{label}.json"
+                subprocess.check_call([
+                    str(solver), "fp-grid", str(t), "12", "12", "320", "3.5", "2",
+                    "archive", str(fp_ab_p), "30.72", str(z0_v), str(ramp_v),
+                ])
+                d_ab = np.array(json.loads(fp_ab_p.read_text(encoding="utf-8"))["rows"], dtype=np.float64)
+                if tamper == "fp_sym_ctrl" and t == 0 and label == "z00_ramp0":
+                    d_ab[0, 7] += 1e-6
+                assert float(d_ab[:, 12].min()) >= -1e-12
+                ab_runs.append((label, z0_v, ramp_v, d_ab))
+            for label, _, _, d_ab in ab_runs:
+                d_ab3 = d_ab.reshape(12, 12, 13)
+                z2k = float(np.max(np.abs(d_ab3[:, :, 7] - d_ab3[:, ::-1, 7])))
+                z2m = float(np.max(np.abs(d_ab3[:, :, 4] + d_ab3[:, ::-1, 4])))
+                ab_v[label] = {
+                    "z2_k4": fmt_sci(z2k),
+                    "z2_m1": fmt_sci(z2m),
+                    "rmse_k4_vs_eq": fmt_sci(float(np.sqrt(np.mean((d_ab[:, 7] - k4_eq) ** 2)))),
+                    "k4_min": fmt_sci(float(d_ab[:, 7].min())),
+                    "k4_max": fmt_sci(float(d_ab[:, 7].max())),
+                    "kl_median": round(float(np.median(d_ab[:, 12])), 6),
+                    "kl_max": round(float(np.max(d_ab[:, 12])), 6),
+                }
+            # Enforce exact mirror symmetry of the (z0=0, ramp=0) control and ramp dominance
+            assert float(ab_v["z00_ramp0"]["z2_k4"]) < 1e-13 and float(ab_v["z00_ramp0"]["z2_m1"]) < 1e-13, (
+                f"Symmetric control violated Z2 parity at V={V}: {ab_v['z00_ramp0']}"
+            )
+            assert abs(float(ab_v["z00_ramp025"]["z2_k4"]) - float(ab_v["z0m055_ramp025"]["z2_k4"])) / float(ab_v["z0m055_ramp025"]["z2_k4"]) < 0.01
+            assert float(ab_v["z0m055_ramp025"]["z2_k4"]) > 4.0 * float(ab_v["z0m055_ramp0"]["z2_k4"])
+            parity_ablation[f"V{V}"] = ab_v
+
+            # Decompose the archive's single largest |extra(x) - extra(1-x)| pair into FP parity vs MC noise
+            diff_ex = np.abs(arch_r3[:, :, 10] - arch_r3[:, ::-1, 10])
+            qy_m, qx_m = map(int, np.unravel_index(np.argmax(diff_ex), diff_ex.shape))
+            x_m, y_m = (qx_m + 0.5) / GRID_N, (qy_m + 0.5) / GRID_N
+            a_m = 0.02 + 0.3 * (2.0 * x_m - 1.0) ** 2
+            h_m = 0.22 * (x_m - 0.5)
+            pair_vals = {}
+            for tag, z0_v, ramp_v in (("z0m055_ramp025", -0.55, 0.25), ("z00_ramp025", 0.0, 0.25), ("z0m055_ramp0", -0.55, 0.0)):
+                fl = json.loads(subprocess.check_output(
+                    [str(solver), "fp-point", str(V), repr(a_m), "1.0", repr(h_m), repr(y_m), str(t),
+                     "320", "3.5", "2", "-1.0", repr(z0_v), "0.015", repr(ramp_v)], text=True))
+                fr = json.loads(subprocess.check_output(
+                    [str(solver), "fp-point", str(V), repr(a_m), "1.0", repr(-h_m), repr(y_m), str(t),
+                     "320", "3.5", "2", "-1.0", repr(z0_v), "0.015", repr(ramp_v)], text=True))
+                pair_vals[tag] = (fl, fr)
+            fl_a, fr_a = pair_vals["z0m055_ramp025"]
+            se_diff = math.sqrt(24.0 / SAMPLES_ARCH) * math.sqrt(fl_a["k2"] ** 4 + fr_a["k2"] ** 4)
+            arch_signed = float(arch_r3[qy_m, qx_m, 10] - arch_r3[qy_m, GRID_N - 1 - qx_m, 10])
+            fp_signed = float(fl_a["k4"] - fr_a["k4"])
+            arch_max_z2_decomp[f"V{V}"] = {
+                "qx": qx_m,
+                "qy": qy_m,
+                "x": round(x_m, 5),
+                "y": round(y_m, 5),
+                "arch_abs_diff": fmt_sci(abs(arch_signed)),
+                "fp_z0m055_ramp025_abs": fmt_sci(abs(fp_signed)),
+                "fp_z00_ramp025_abs": fmt_sci(abs(pair_vals["z00_ramp025"][0]["k4"] - pair_vals["z00_ramp025"][1]["k4"])),
+                "fp_z0m055_ramp0_abs": fmt_sci(abs(pair_vals["z0m055_ramp0"][0]["k4"] - pair_vals["z0m055_ramp0"][1]["k4"])),
+                "mc_resid_signed": fmt_sci(arch_signed - fp_signed),
+                "se_diff_512": fmt_sci(se_diff),
+                "mc_resid_in_se": round((arch_signed - fp_signed) / se_diff, 2),
+            }
+
+            # Direct equilibrium-lag comparison at the slowest-schedule corner (x=47.5/96, y=95.5/96)
+            xs, ys = 47.5 / GRID_N, 95.5 / GRID_N
+            as_ = 0.02 + 0.3 * (2.0 * xs - 1.0) ** 2
+            hs_ = 0.22 * (xs - 0.5)
+            eq_s = json.loads(subprocess.check_output(
+                [str(solver), "eq-point", str(V), repr(as_), "1.0", repr(hs_), "4.0", "4096"], text=True))
+            fp_s320 = json.loads(subprocess.check_output(
+                [str(solver), "fp-point", str(V), repr(as_), "1.0", repr(hs_), repr(ys), str(t),
+                 "320", "3.5", "2", "-1.0", "-0.55", "0.015", "0.25"], text=True))
+            fp_s640 = json.loads(subprocess.check_output(
+                [str(solver), "fp-point", str(V), repr(as_), "1.0", repr(hs_), repr(ys), str(t),
+                 "640", "3.5", "4", "-1.0", "-0.55", "0.015", "0.25"], text=True))
+            kl0_s = _disc_kl_init(float(V), as_, hs_, 320, 3.5, -0.55, 0.015)
+            be_int_s = sum(
+                (as_ + 0.6 * (1.0 - j / 255.0) ** 2)
+                * (0.12 / (1.0 + (1 + t) * ys / (as_ + 0.6 * (1.0 - j / 255.0) ** 2 + 0.05)))
+                for j in range(STEPS_ARCH)
+            )
+            slowest_corner_lag[f"V{V}"] = {
+                "T_tot": round(float(fp_s320["T_tot"]), 6),
+                "eq_mean": fmt_sci(float(eq_s["mean"])),
+                "eq_k4": fmt_sci(float(eq_s["k4"])),
+                "fp_mean_320": fmt_sci(float(fp_s320["mean"])),
+                "fp_k4_320": fmt_sci(float(fp_s320["k4"])),
+                "fp_k4_640": fmt_sci(float(fp_s640["k4"])),
+                "abs_dk4_320": fmt_sci(abs(float(fp_s320["k4"]) - float(eq_s["k4"]))),
+                "kl_init": round(kl0_s, 6),
+                "kl_fp_320": round(float(fp_s320["kl_eq"]), 6),
+                "kl_fp_640": round(float(fp_s640["kl_eq"]), 6),
+                "be_int_ref": round(be_int_s, 6),
+                "be_exp_factor_ref": round(math.exp(-2.0 * be_int_s), 6),
+                "be_ref_kl": round(math.exp(-2.0 * be_int_s) * kl0_s, 6),
             }
 
         # Direct Euler-Maruyama dt-discretization check at V=32, ix=71, iy=4 (t=0)
@@ -580,6 +725,9 @@ def prove_theorem2(solver: pathlib.Path, shards: list[tuple[int, np.ndarray]], t
         "fp_min_p": fmt_sci(min_p_all),
         "fp_max_edge_mass": fmt_sci(max_edge_mass),
         "fp_grid_stats": fp_stats,
+        "parity_ablation": parity_ablation,
+        "arch_max_z2_decomp": arch_max_z2_decomp,
+        "slowest_corner_lag": slowest_corner_lag,
         "em_check_V32_x745_y05": {
             "fp_sub1_k4": fmt_sci(fp_sub1["k4"], 5),
             "fp_sub4_k4": fmt_sci(fp_sub4["k4"], 5),
@@ -973,6 +1121,8 @@ def run_tamper_suite(solver: pathlib.Path) -> int:
         ("thm2_plugin_bias", lambda: prove_theorem2(solver, load_archive_shards(), "thm2_plugin_bias")),
         ("thm2_fisher_unbiased", lambda: prove_theorem2(solver, load_archive_shards(), "thm2_fisher_unbiased")),
         ("fp_mass_corrupt", lambda: prove_theorem2(solver, load_archive_shards(), "fp_mass_corrupt")),
+        ("fp_kl_nonneg", lambda: prove_theorem2(solver, load_archive_shards(), "fp_kl_nonneg")),
+        ("fp_sym_ctrl", lambda: prove_theorem2(solver, load_archive_shards(), "fp_sym_ctrl")),
         ("thm3_fdb_coeff", lambda: prove_theorem3("thm3_fdb_coeff")),
         ("thm3_hatH4_raw3", lambda: prove_theorem3("thm3_hatH4_raw3")),
         ("thm4_schofield_sign", lambda: prove_theorem4("thm4_schofield_sign")),
@@ -1036,8 +1186,23 @@ def main() -> int:
         "thm2_c4_512": t2["c4_512"],
         "thm2_c22_512": t2["c22_512"],
         "thm2_fp_max_mass_err": t2["fp_max_mass_err"],
+        "thm2_fp_z2_arch_V32": t2["fp_grid_stats"]["V32"]["z2_fp_arch_max"],
+        "thm2_fp_z2_z0zero_V32": t2["parity_ablation"]["V32"]["z00_ramp025"]["z2_k4"],
+        "thm2_fp_z2_noramp_V32": t2["parity_ablation"]["V32"]["z0m055_ramp0"]["z2_k4"],
+        "thm2_fp_z2_sym_V32": t2["parity_ablation"]["V32"]["z00_ramp0"]["z2_k4"],
         "thm2_fp_z2_arch_V256": t2["fp_grid_stats"]["V256"]["z2_fp_arch_max"],
         "thm2_fp_z2_fix_V256": t2["fp_grid_stats"]["V256"]["z2_fp_fix_max"],
+        "thm2_fp_z2_z0zero_V256": t2["parity_ablation"]["V256"]["z00_ramp025"]["z2_k4"],
+        "thm2_fp_z2_noramp_V256": t2["parity_ablation"]["V256"]["z0m055_ramp0"]["z2_k4"],
+        "thm2_fp_z2_sym_V256": t2["parity_ablation"]["V256"]["z00_ramp0"]["z2_k4"],
+        "thm2_slow_V32_kl_fp": t2["slowest_corner_lag"]["V32"]["kl_fp_320"],
+        "thm2_slow_V32_be_ref_kl": t2["slowest_corner_lag"]["V32"]["be_ref_kl"],
+        "thm2_slow_V32_abs_dk4": t2["slowest_corner_lag"]["V32"]["abs_dk4_320"],
+        "thm2_slow_V256_kl_fp": t2["slowest_corner_lag"]["V256"]["kl_fp_320"],
+        "thm2_slow_V256_be_ref_kl": t2["slowest_corner_lag"]["V256"]["be_ref_kl"],
+        "thm2_slow_V256_abs_dk4": t2["slowest_corner_lag"]["V256"]["abs_dk4_320"],
+        "thm2_arch_max_z2_fp_V32": t2["arch_max_z2_decomp"]["V32"]["fp_z0m055_ramp025_abs"],
+        "thm2_arch_max_z2_mc_se_V32": t2["arch_max_z2_decomp"]["V32"]["se_diff_512"],
         "thm3_hatH4_2d_res": t3["hatH4_2d_exact_residual"],
         "thm3_mvm_tree_mH_rel": t3["mvm_benchmark"]["mvm_tree_vs_fp_mH_max_rel"],
         "thm3_mvm_eps2_mH_rel": t3["mvm_benchmark"]["mvm_eps2_vs_fp_mH_max_rel"],
